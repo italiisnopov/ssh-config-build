@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+ROOT_DIR=$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)
+
+# shellcheck source=../lib/fragments.sh
+. "$ROOT_DIR/lib/fragments.sh"
+# shellcheck source=../lib/compose.sh
+. "$ROOT_DIR/lib/compose.sh"
+
+usage() {
+  cat <<'USAGE'
+usage: ssh-config-build [options]
+
+Compose an ssh_config from *.conf fragments sorted by filename.
+
+options:
+  -f, --fragments DIR   fragment directory (default: ~/.ssh/config.d)
+  -o, --out FILE        output file (default: ~/.ssh/config)
+      --stdout          write composed config to stdout
+      --check           exit 1 when output would change
+      --no-header       omit generated header
+  -h, --help            show this help
+USAGE
+}
+
+fragments_dir=${SSH_CONFIG_D_DIR:-$HOME/.ssh/config.d}
+out_file=${SSH_CONFIG_OUT:-$HOME/.ssh/config}
+to_stdout=0
+check_only=0
+header=1
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -f|--fragments)
+      [ "$#" -ge 2 ] || { printf 'missing value for %s\n' "$1" >&2; exit 2; }
+      fragments_dir=$2
+      shift 2
+      ;;
+    -o|--out)
+      [ "$#" -ge 2 ] || { printf 'missing value for %s\n' "$1" >&2; exit 2; }
+      out_file=$2
+      shift 2
+      ;;
+    --stdout)
+      to_stdout=1
+      shift
+      ;;
+    --check)
+      check_only=1
+      shift
+      ;;
+    --no-header)
+      header=0
+      shift
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      printf 'unknown option: %s\n' "$1" >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+done
+
+[ -d "$fragments_dir" ] || { printf 'fragment directory not found: %s\n' "$fragments_dir" >&2; exit 2; }
+
+if [ "$to_stdout" -eq 1 ]; then
+  compose_stream "$fragments_dir" "$header"
+  exit 0
+fi
+
+if [ "$check_only" -eq 1 ]; then
+  compose_check "$fragments_dir" "$out_file" "$header"
+  exit 0
+fi
+
+compose_to_file "$fragments_dir" "$out_file" "$header"
+printf 'wrote %s\n' "$out_file" >&2
